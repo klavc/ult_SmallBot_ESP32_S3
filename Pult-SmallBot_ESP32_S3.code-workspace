@@ -1,0 +1,13 @@
+{
+    "folders": [
+        {
+            "name": "firmware (ESP32-S3)",
+            "path": "firmware"
+        },
+        {
+            "name": "root (repo)",
+            "path": "."
+        }
+    ],
+    "settings": {}
+}
