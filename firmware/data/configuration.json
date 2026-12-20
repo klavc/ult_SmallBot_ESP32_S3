@@ -1,0 +1,56 @@
+{
+    "client_name": "Квест_1",
+    "window_title": "Квест_1",
+    "network": {
+        "pult_address": "192.168.0.101",
+        "riddle_computer_address": ""
+    },
+    "layout": {
+        "rows": 8,
+        "columns": 6
+    },
+    "features": {
+        "mp3_player": true,
+        "riddle_input": false
+    },
+    "app_settings": {
+        "delay_flash_max": 300,
+        "min_font_size": 12,
+        "max_font_size": 24,
+        "use_bold_font": false
+    },
+    "controls": [
+        { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "1", "label": "Свет комната 1", "row": 0, "col": 0, "hotkey": "q" },
+        { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "2", "label": "Свет комната 2", "row": 0, "col": 1, "hotkey": "w" },
+        { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "3", "label": "Свет комната 3", "row": 0, "col": 2, "hotkey": "e" },
+        { "type": "SimpleButton", "pin_type": "SimplePin", "pin_number": "4", "label": "Дверь витрины", "row": 0, "col": 3 },
+        { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "5", "label": "Свет витрина 1", "row": 1, "col": 0, "hotkey": "r" },
+        { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "6", "label": "Свет внутри", "row": 1, "col": 1, "hotkey": "t" },
+        { "type": "SliderStrobeButton", "pin_type": "StrobePin", "pin_number": "7", "label": "Страб витрина", "row": 1, "col": 2, "hotkey": "a" },
+        { "type": "SimpleButton", "pin_type": "SimplePin", "pin_number": "8", "label": "Дверь лифт", "row": 1, "col": 3 },
+        { "type": "SimpleButton", "pin_type": "SimplePin", "pin_number": "9", "label": "Дверь лаз тюрьма", "row": 1, "col": 4 },
+        { "type": "SimpleButton", "pin_type": "SimplePin", "pin_number": "10", "label": "Дверь лаз витрина", "row": 1, "col": 5 },
+        { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "11", "label": "Свет лифт", "row": 2, "col": 0, "hotkey": "y" },
+        { "type": "SimpleButton", "pin_type": "SimplePin", "pin_number": "12", "label": "Дверь регистратура", "row": 2, "col": 1 },
+        { "type": "SimpleButton", "pin_type": "SimplePin", "pin_number": "13", "label": "Люк лифт", "row": 2, "col": 2 },
+        { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "14", "label": "Свет регистратура", "row": 3, "col": 0, "hotkey": "u" },
+        { "type": "SliderStrobeButton", "pin_type": "StrobePin", "pin_number": "15", "label": "Страб регистратура", "row": 3, "col": 1, "hotkey": "s" },
+        { "type": "SimpleButton", "pin_type": "SimplePin", "pin_number": "16", "label": "Дверь госпиталь", "row": 3, "col": 2 },
+        { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "17", "label": "Свет госпиталь 1", "row": 4, "col": 0, "hotkey": "i" },
+        { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "18", "label": "Свет госпиталь 2", "row": 4, "col": 1, "hotkey": "o" },
+        { "type": "SliderStrobeButton", "pin_type": "StrobePin", "pin_number": "19", "label": "Страб госпиталь", "row": 4, "col": 2, "hotkey": "d" },
+        { "type": "SimpleButton", "pin_type": "SimplePin", "pin_number": "20", "label": "Дверь тюрьма", "row": 4, "col": 3 },
+        { "type": "SimpleButton", "pin_type": "SimplePin", "pin_number": "21", "label": "Стол камера", "row": 4, "col": 4 },
+        { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "22", "label": "Свет тюрьма 1", "row": 5, "col": 0, "hotkey": "1" },
+        { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "23", "label": "Свет тюрьма 2", "row": 5, "col": 1, "hotkey": "2" },
+        { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "24", "label": "Свет тюрьма 3", "row": 5, "col": 2, "hotkey": "3" },
+        { "type": "SliderStrobeButton", "pin_type": "StrobePin", "pin_number": "25", "label": "Страб тюрьма", "row": 5, "col": 3, "hotkey": "f" },
+        { "type": "SimpleButton", "pin_type": "SimplePin", "pin_number": "26", "label": "Дверь храм", "row": 5, "col": 4 },
+        { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "27", "label": "Свет храм 1", "row": 6, "col": 0 },
+        { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "28", "label": "Свет храм 2", "row": 6, "col": 1 },
+        { "type": "SliderStrobeButton", "pin_type": "StrobePin", "pin_number": "29", "label": "Страб масти2", "row": 6, "col": 2, "hotkey": "g" },
+        { "type": "TestButton", "pin_type": "Play_Effect#001", "pin_number": "Play_Effect#001", "label": "Play_Effect#001", "row": 7, "col": 0, "hotkey": "z" },
+        { "type": "TestButton", "pin_type": "Play_Effect#002", "pin_number": "Play_Effect#002", "label": "Play_Effect#002", "row": 7, "col": 1, "hotkey": "x" },
+        { "type": "TestButton", "pin_type": "Play_Effect#003", "pin_number": "Play_Effect#003", "label": "Play_Effect#003", "row": 7, "col": 2, "hotkey": "c" }
+    ]
+}

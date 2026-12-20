@@ -1,0 +1,13 @@
+firmware/src/secrets.h
+firmware/.pio/
+firmware/.vscode/
+__pycache__/
+*.pyc
+.venv/
+*.build/
+*.dist/
+*.onefile-build/
+pult.exe
+nuitka-crash-report.xml
+waveform_cache/
+local_config.json
