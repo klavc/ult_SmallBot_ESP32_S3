@@ -6,12 +6,12 @@
 #include <ETH.h>
 #include <SPI.h>
 #include <SPIFFS.h>
-#include <SparkFunSX1509.h>
 #include <TelnetStream.h>
 #include <TimerMs.h>
 #include <Update.h>
 #include <WiFi.h>
 #include <Wire.h>
+#include <SparkFunSX1509.h>
 
 #include "config.h"
 #include "secrets.h"
@@ -496,7 +496,7 @@ void loop()
         return;
     }
 
-    WiFiClient tcpClient = tcpServer.available();
+    WiFiClient tcpClient = tcpServer.accept();
     if (tcpClient && tcpClient.connected() && tcpClient.available())
     {
         String line = tcpClient.readStringUntil('\n');
