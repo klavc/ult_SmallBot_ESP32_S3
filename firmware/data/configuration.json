@@ -1,24 +1,10 @@
 {
     "client_name": "Квест_1",
     "window_title": "Квест_1",
-    "network": {
-        "pult_address": "192.168.0.101",
-        "riddle_computer_address": ""
-    },
-    "layout": {
-        "rows": 8,
-        "columns": 6
-    },
-    "features": {
-        "mp3_player": true,
-        "riddle_input": false
-    },
-    "app_settings": {
-        "delay_flash_max": 300,
-        "min_font_size": 12,
-        "max_font_size": 24,
-        "use_bold_font": false
-    },
+    "network": { "pult_address": "192.168.0.101", "riddle_computer_address": "" },
+    "layout": { "rows": 8, "columns": 6 },
+    "features": { "mp3_player": true, "riddle_input": false },
+    "app_settings": { "delay_flash_max": 300, "min_font_size": 12, "max_font_size": 24, "use_bold_font": false },
     "controls": [
         { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "1", "label": "Свет комната 1", "row": 0, "col": 0, "hotkey": "q" },
         { "type": "SliderLightButton", "pin_type": "LightPin", "pin_number": "2", "label": "Свет комната 2", "row": 0, "col": 1, "hotkey": "w" },
