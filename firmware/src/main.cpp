@@ -45,16 +45,22 @@ bool expanderReady[4] = {false, false, false, false};
 bool spiffsReady = false;
 bool shouldReboot = false;
 
+void bootLog(const String &msg)
+{
+    Serial.println(msg);
+#if ARDUINO_USB_CDC_ON_BOOT
+    Serial0.println(msg);
+#endif
+}
+
 void printToAllChannels(const String &msg)
 {
     if (logMutex && xSemaphoreTake(logMutex, pdMS_TO_TICKS(MUTEX_TIMEOUT_MS)) == pdTRUE)
     {
-        Serial.println(msg);
+        bootLog(msg);
         TelnetStream.println(msg);
         if (webSocket.count() > 0)
-        {
             webSocket.textAll(msg.c_str());
-        }
         xSemaphoreGive(logMutex);
     }
 }
@@ -113,6 +119,62 @@ void applyPinHardware(int pin, const char *type, int val1, int val2)
     }
 }
 
+uint8_t sxReadByte(uint8_t devAddr, uint8_t reg)
+{
+    Wire.beginTransmission(devAddr);
+    Wire.write(reg);
+    if (Wire.endTransmission(false) != 0)
+        return 0xFF;
+    Wire.requestFrom(devAddr, (uint8_t)1);
+    return Wire.available() ? Wire.read() : 0xFF;
+}
+
+uint16_t sxReadWord(uint8_t devAddr, uint8_t reg)
+{
+    Wire.beginTransmission(devAddr);
+    Wire.write(reg);
+    if (Wire.endTransmission(false) != 0)
+        return 0xFFFF;
+    Wire.requestFrom(devAddr, (uint8_t)2);
+    if (Wire.available() < 2)
+        return 0xFFFF;
+    uint16_t msb = Wire.read();
+    uint16_t lsb = Wire.read();
+    return (msb << 8) | lsb;
+}
+
+void sxWriteByte(uint8_t devAddr, uint8_t reg, uint8_t val)
+{
+    Wire.beginTransmission(devAddr);
+    Wire.write(reg);
+    Wire.write(val);
+    Wire.endTransmission();
+}
+
+void blinkExpanderFirstPin(int boardNum)
+{
+    if (boardNum < 1 || boardNum > 4)
+        return;
+    const int devIdx = boardNum - 1;
+    const int globalPin = devIdx * 16 + 1;
+
+    if (!expanderReady[devIdx])
+    {
+        bootLog("[TEST] Board #" + String(boardNum) + " NOT FOUND");
+        return;
+    }
+
+    bootLog("[TEST] Blinking 10x Board #" + String(boardNum) + " IO0 (ch " + String(globalPin) + ")");
+    for (int i = 0; i < 10; i++)
+    {
+        ioAnalogWrite(globalPin, 255);
+        delay(150);
+        ioAnalogWrite(globalPin, 0);
+        delay(150);
+    }
+    applyPinHardware(globalPin, allPins[globalPin].type, allPins[globalPin].val1, allPins[globalPin].val2);
+    bootLog("[TEST] Done Board #" + String(boardNum));
+}
 void initDefaultPins()
 {
     for (int i = 1; i <= ALL_PINS_COUNT; i++)
@@ -143,13 +205,9 @@ void savePinsStateToFile()
 
     File file = SPIFFS.open(SAVED_STATE_PATH, FILE_WRITE);
     if (!file)
-    {
-        printToAllChannels("Failed to open saved_state.json for writing");
         return;
-    }
     serializeJson(doc, file);
     file.close();
-    printToAllChannels("States saved to saved_state.json");
 }
 
 void loadPinsStateFromFile()
@@ -195,28 +253,122 @@ void loadPinsStateFromFile()
     }
 }
 
+bool saveNetworkToFile(const IPAddress &ip, const IPAddress &gw, const IPAddress &mask)
+{
+    if (!spiffsReady)
+        return false;
+    StaticJsonDocument<256> doc;
+    doc["ip"] = ip.toString();
+    doc["gateway"] = gw.toString();
+    doc["subnet"] = mask.toString();
+
+    File file = SPIFFS.open(NETWORK_PATH, FILE_WRITE);
+    if (!file)
+        return false;
+    serializeJsonPretty(doc, file);
+    file.close();
+    return true;
+}
+
+void checkFactoryNetworkResetButton()
+{
+    pinMode(NET_RESET_PIN, INPUT_PULLUP);
+    delay(50);
+    if (digitalRead(NET_RESET_PIN) != LOW)
+        return;
+
+    bootLog("[NET] Reset button pressed on GPIO " + String(NET_RESET_PIN) + ". Hold 10s for factory IP...");
+    uint32_t startMs = millis();
+    uint32_t lastSec = 0;
+
+    while (digitalRead(NET_RESET_PIN) == LOW)
+    {
+        uint32_t elapsed = millis() - startMs;
+        uint32_t sec = elapsed / 1000;
+        if (sec != lastSec)
+        {
+            lastSec = sec;
+            bootLog("[NET] Holding: " + String(sec) + " / 10 s");
+        }
+        if (elapsed >= NET_RESET_HOLD_MS)
+        {
+            saveNetworkToFile(FACTORY_ETH_IP, FACTORY_ETH_GW, FACTORY_ETH_MASK);
+            bootLog("[NET] FACTORY RESET DONE -> " + FACTORY_ETH_IP.toString());
+            while (digitalRead(NET_RESET_PIN) == LOW)
+                delay(50);
+            return;
+        }
+        delay(20);
+    }
+    bootLog("[NET] Reset button released early, keeping saved IP.");
+}
+
+void loadNetworkFromFile(IPAddress &ip, IPAddress &gw, IPAddress &mask)
+{
+    ip = FACTORY_ETH_IP;
+    gw = FACTORY_ETH_GW;
+    mask = FACTORY_ETH_MASK;
+
+    if (!spiffsReady)
+        return;
+    if (!SPIFFS.exists(NETWORK_PATH))
+    {
+        saveNetworkToFile(ip, gw, mask);
+        return;
+    }
+
+    File file = SPIFFS.open(NETWORK_PATH, FILE_READ);
+    if (!file)
+        return;
+
+    StaticJsonDocument<256> doc;
+    DeserializationError err = deserializeJson(doc, file);
+    file.close();
+    if (err)
+        return;
+
+    IPAddress parsedIp, parsedGw, parsedMask;
+    const char *ipStr = doc["ip"] | "";
+    if (strlen(ipStr) > 0 && parsedIp.fromString(ipStr))
+    {
+        ip = parsedIp;
+        const char *gwStr = doc["gateway"] | "";
+        if (strlen(gwStr) > 0 && parsedGw.fromString(gwStr))
+            gw = parsedGw;
+        else
+            gw = IPAddress(ip[0], ip[1], ip[2], 1);
+
+        const char *maskStr = doc["subnet"] | "";
+        if (strlen(maskStr) > 0 && parsedMask.fromString(maskStr))
+            mask = parsedMask;
+    }
+}
 void executeCommand(String raw)
 {
     raw.trim();
     if (raw.isEmpty() || raw.length() > 64)
         return;
-
     if (raw == "Save_settings")
     {
         savePinsStateToFile();
         return;
     }
-
+    if (raw == "Reboot")
+    {
+        printToAllChannels("Rebooting by command...");
+        shouldReboot = true;
+        return;
+    }
     if (isAudioCommand(raw))
     {
         printToAllChannels(raw);
         return;
     }
+    if (raw.indexOf('#') == -1)
+        return;
 
     String parts[4];
-    int idx = 0;
-    int start = 0;
-    int pos = 0;
+    int idx = 0, start = 0, pos = 0;
     while ((pos = raw.indexOf('#', start)) > 0 && idx < 3)
     {
         parts[idx++] = raw.substring(start, pos);
@@ -225,6 +377,27 @@ void executeCommand(String raw)
     parts[idx] = raw.substring(start);
 
     const String &cmdType = parts[0];
+    if (cmdType == "SetIP")
+    {
+        IPAddress newIp, newGw, newMask;
+        if (!newIp.fromString(parts[1]))
+        {
+            printToAllChannels("SetIP: invalid IP");
+            return;
+        }
+        if (parts[2].isEmpty() || !newGw.fromString(parts[2]))
+            newGw = IPAddress(newIp[0], newIp[1], newIp[2], 1);
+        if (parts[3].isEmpty() || !newMask.fromString(parts[3]))
+            newMask = FACTORY_ETH_MASK;
+
+        if (saveNetworkToFile(newIp, newGw, newMask))
+        {
+            printToAllChannels("SetIP OK -> " + newIp.toString() + ", rebooting...");
+            shouldReboot = true;
+        }
+        return;
+    }
+
     const int pin = parts[1].toInt();
     const int v1 = parts[2].toInt();
     const int v2 = parts[3].toInt();
@@ -263,16 +436,22 @@ void sendToRS485(const String &payload)
 
 void ethInit()
 {
+    bootLog("--- Ethernet W5500 Init ---");
+    IPAddress ip, gw, mask;
+    loadNetworkFromFile(ip, gw, mask);
+
     SPI.begin(ETH_SPI_SCK, ETH_SPI_MISO, ETH_SPI_MOSI, ETH_PHY_CS);
     if (ETH.begin(ETH_PHY_W5500, ETH_PHY_ADDR, ETH_PHY_CS, ETH_PHY_IRQ, ETH_PHY_RST, SPI))
     {
-        ETH.config(ETH_IP, ETH_GW, ETH_MASK);
-        Serial.print("ETH W5500 IP: ");
-        Serial.println(ETH.localIP());
+        ETH.config(ip, gw, mask);
+        bootLog("[OK] W5500 | MAC: " + ETH.macAddress() +
+                " | IP: " + ETH.localIP().toString() +
+                " | GW: " + ETH.gatewayIP().toString() +
+                " | Link: " + String(ETH.linkUp() ? "UP" : "DOWN"));
     }
     else
     {
-        Serial.println("ETH W5500 init failed");
+        bootLog("[FAIL] W5500 init failed");
     }
 }
 
@@ -285,19 +464,38 @@ void wifiInit()
 
 void sx1509Init()
 {
+    bootLog("--- SX1509 Expanders Init (SDA=" + String(I2C_SDA_PIN) + ", SCL=" + String(I2C_SCL_PIN) + ") ---");
     Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN, I2C_FREQ_HZ);
-    for (int d = 0; d < 4; d++)
-        expanderReady[d] = expanders[d].begin(SX1509_ADDR[d], Wire);
 
-    for (int i = 1; i <= ALL_PINS_COUNT; i++)
+    for (int d = 0; d < 4; d++)
     {
-        const int devIdx = (i - 1) / 16;
-        const uint8_t localPin = (i - 1) % 16;
-        if (expanderReady[devIdx])
-            expanders[devIdx].ledDriverInit(localPin, 7);
-        ioAnalogWrite(i, 0);
-        strobeDelayTimers[i].setPeriodMode();
-        strobeFlashTimers[i].setTimerMode();
+        const int chFrom = d * 16 + 1;
+        const int chTo = (d + 1) * 16;
+        const uint8_t addr = SX1509_ADDR[d];
+        char addrHex[8];
+        snprintf(addrHex, sizeof(addrHex), "0x%02X", addr);
+
+        expanderReady[d] = expanders[d].begin(addr, Wire);
+        if (expanderReady[d])
+        {
+            expanders[d].reset(false);
+            delay(5);
+            expanders[d].begin(addr, Wire);
+
+            for (uint8_t localPin = 0; localPin < 16; localPin++)
+            {
+                expanders[d].ledDriverInit(localPin, 7);
+                expanders[d].analogWrite(localPin, 255);
+            }
+            sxWriteByte(addr, 0x1E, 0x40);
+            bootLog("[OK]   Board #" + String(d + 1) + " (" + String(addrHex) + ") -> ch " +
+                    String(chFrom) + ".." + String(chTo) + " initialized (all OFF)");
+        }
+        else
+        {
+            bootLog("[FAIL] Board #" + String(d + 1) + " (" + String(addrHex) + ") -> ch " +
+                    String(chFrom) + ".." + String(chTo) + " NOT FOUND");
+        }
     }
 }
 
@@ -321,10 +519,8 @@ void onWsEvent(AsyncWebSocket *srv, AsyncWebSocketClient *client, AwsEventType t
             }
             xSemaphoreGive(jsonMutex);
         }
-
         size_t jsonLen = measureJson(doc);
-        size_t fullLen = 12 + jsonLen + 1;
-        AsyncWebSocketMessageBuffer *buf = srv->makeBuffer(fullLen);
+        AsyncWebSocketMessageBuffer *buf = srv->makeBuffer(12 + jsonLen + 1);
         if (buf)
         {
             uint8_t *ptr = buf->get();
@@ -332,7 +528,6 @@ void onWsEvent(AsyncWebSocket *srv, AsyncWebSocketClient *client, AwsEventType t
             serializeJson(doc, reinterpret_cast<char *>(ptr + 12), jsonLen + 1);
             client->text(buf);
         }
-
         if (SPIFFS.exists(CONFIG_PATH))
         {
             File f = SPIFFS.open(CONFIG_PATH, FILE_READ);
@@ -369,14 +564,7 @@ void onFileUpload(AsyncWebServerRequest *request, String filename, size_t index,
 {
     static File uploadFile;
     if (!index)
-    {
         uploadFile = SPIFFS.open("/" + filename, FILE_WRITE);
-        if (!uploadFile)
-        {
-            request->send(500, "text/plain", "Failed to open file");
-            return;
-        }
-    }
     if (uploadFile && len)
         uploadFile.write(data, len);
     if (final && uploadFile)
@@ -387,7 +575,6 @@ void webInit()
 {
     webSocket.onEvent(onWsEvent);
     server.addHandler(&webSocket);
-
     server.on("/", HTTP_GET, [](AsyncWebServerRequest *request)
               {
                   if (SPIFFS.exists("/index.html"))
@@ -395,14 +582,11 @@ void webInit()
                   else
                       request->send(200, "text/plain", "SmallBot ESP32-S3 + W5500 ready");
               });
-
     server.on("/heap", HTTP_GET, [](AsyncWebServerRequest *request)
               { request->send(200, "text/plain", String(ESP.getFreeHeap())); });
-
     server.on("/upload", HTTP_POST,
               [](AsyncWebServerRequest *request) { request->send(200, "text/plain", "OK"); },
               onFileUpload);
-
     server.on("/update", HTTP_POST,
               [](AsyncWebServerRequest *request)
               {
@@ -419,25 +603,41 @@ void webInit()
                   if (final)
                       Update.end(true);
               });
-
     server.serveStatic("/fs", SPIFFS, "/");
     server.begin();
+}
+
+void handleSerialChar(int ch)
+{
+    if (ch >= '1' && ch <= '4')
+    {
+        blinkExpanderFirstPin(ch - '0');
+    }
 }
 
 void setup()
 {
     Serial.begin(115200);
+#if ARDUINO_USB_CDC_ON_BOOT
+    Serial0.begin(115200);
+#endif
+    delay(500);
+    bootLog("\n=== SmallBot ESP32-S3 Boot ===");
+
     jsonMutex = xSemaphoreCreateMutex();
     commandMutex = xSemaphoreCreateMutex();
     logMutex = xSemaphoreCreateMutex();
 
     spiffsReady = SPIFFS.begin(true);
+    bootLog(String("SPIFFS: ") + (spiffsReady ? "OK" : "FAIL"));
+
+    checkFactoryNetworkResetButton();
+
     wifiInit();
     ethInit();
 
     ArduinoOTA.setPassword(OTA_PASS);
     ArduinoOTA.begin();
-
     TelnetStream.begin();
     webInit();
     tcpServer.begin();
@@ -461,7 +661,6 @@ void setup()
         for (int i = 1; i <= ALL_PINS_COUNT; i++)
             applyPinHardware(i, allPins[i].type, allPins[i].val1, allPins[i].val2);
     }
-
     printToAllChannels("Pult SmallBot ESP32-S3 + W5500 ready");
 }
 
@@ -469,53 +668,53 @@ void loop()
 {
     if (shouldReboot)
     {
-        printToAllChannels("Rebooting...");
         delay(200);
         ESP.restart();
     }
-
     ArduinoOTA.handle();
 
-    for (int i = 1; i <= ALL_PINS_COUNT; i++)
-    {
-        if (strobeDelayTimers[i].tick())
-        {
-            ioAnalogWrite(i, 255);
-            strobeFlashTimers[i].start();
-        }
-        if (strobeFlashTimers[i].tick())
-            ioAnalogWrite(i, 0);
-    }
-
-    if (wsCleanupTimer.tick())
-        webSocket.cleanupClients();
-
-    if (!spiffsReady)
-    {
-        delay(1000);
-        return;
-    }
-
-    WiFiClient tcpClient = tcpServer.accept();
-    if (tcpClient && tcpClient.connected() && tcpClient.available())
-    {
-        String line = tcpClient.readStringUntil('\n');
-        tcpClient.println(line);
-        tcpClient.stop();
-        if (xSemaphoreTake(commandMutex, pdMS_TO_TICKS(MUTEX_TIMEOUT_MS)) == pdTRUE)
-        {
-            executeCommand(line);
-            xSemaphoreGive(commandMutex);
-        }
-    }
-
-    while (rs485Serial.available() > 0)
-    {
-        String inData = rs485Serial.readStringUntil('\n');
-        if (xSemaphoreTake(commandMutex, pdMS_TO_TICKS(MUTEX_TIMEOUT_MS)) == pdTRUE)
-        {
-            executeCommand(inData);
-            xSemaphoreGive(commandMutex);
-        }
-    }
+    while (Serial.available() > 0)
+        handleSerialChar(Serial.read());
+#if ARDUINO_USB_CDC_ON_BOOT
+    while (Serial0.available() > 0)
+handleSerialChar(Serial0.read());
+#endif
+for (int i = 1; i <= ALL_PINS_COUNT; i++)
+{
+if (strobeDelayTimers[i].tick())
+{
+ioAnalogWrite(i, 255);
+strobeFlashTimers[i].start();
+}
+if (strobeFlashTimers[i].tick())
+ioAnalogWrite(i, 0);
+}
+if (wsCleanupTimer.tick())
+webSocket.cleanupClients();
+if (!spiffsReady)
+{
+delay(1000);
+return;
+}
+WiFiClient tcpClient = tcpServer.accept();
+if (tcpClient && tcpClient.connected() && tcpClient.available())
+{
+String line = tcpClient.readStringUntil('\n');
+tcpClient.println(line);
+tcpClient.stop();
+if (xSemaphoreTake(commandMutex, pdMS_TO_TICKS(MUTEX_TIMEOUT_MS)) == pdTRUE)
+{
+executeCommand(line);
+xSemaphoreGive(commandMutex);
+}
+}
+while (rs485Serial.available() > 0)
+{
+String inData = rs485Serial.readStringUntil('\n');
+if (xSemaphoreTake(commandMutex, pdMS_TO_TICKS(MUTEX_TIMEOUT_MS)) == pdTRUE)
+{
+executeCommand(inData);
+xSemaphoreGive(commandMutex);
+}
+}
 }
